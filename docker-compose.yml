@@ -1,0 +1,27 @@
+services:
+  feature-toggle-api:
+    build: .
+    ports:
+      - "3000:3000"
+    depends_on:
+      - "redis"
+  redis:
+    image: redis:7.4-alpine
+    restart: always
+    ports:
+      - "6379:6379"
+    command: redis-server --save 20 1 --loglevel warning --requirepass yourpassword
+    volumes:
+      - redis:/data
+  redis-insights:
+    image: redislabs/redisinsight:latest
+    ports:
+      - "5540:5540"
+    volumes:
+      - redis-insights:/db
+
+volumes:
+  redis:
+    driver: local
+  redis-insights:
+    driver: local

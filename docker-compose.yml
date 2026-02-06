@@ -1,19 +1,39 @@
 services:
   feature-toggle-api:
+    container_name: feature-toggle-api
     build: .
     ports:
       - "3000:3000"
     depends_on:
       - "redis"
+      - "db"
+
+  db:
+    container_name: feature-toggle-api-postgres
+    image: postgres:18
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATA: /data/postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db:/data/postgres
+    ports:
+      - "5432:5432"
+
   redis:
+    container_name: feature-toggle-api-redis
     image: redis:7.4-alpine
-    restart: always
     ports:
       - "6379:6379"
     command: redis-server --save 20 1 --loglevel warning --requirepass yourpassword
     volumes:
       - redis:/data
+
   redis-insights:
+    container_name: feature-toggle-api-redis-insights
     image: redislabs/redisinsight:latest
     ports:
       - "5540:5540"
@@ -21,6 +41,8 @@ services:
       - redis-insights:/db
 
 volumes:
+  db:
+    driver: local
   redis:
     driver: local
   redis-insights:

@@ -17,7 +17,12 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "typeorm": "node -r ts-node/register -r tsconfig-paths/register ./node_modules/typeorm/cli.js",
+    "migration:create": "yarn typeorm migration:create ./src/migrations/$name",
+    "migration:generate": "yarn typeorm migration:generate ./src/migrations/$name -d ./src/config/datasource.ts",
+    "migration:run": "yarn typeorm migration:run -d ./src/config/datasource.ts",
+    "migration:revert": "yarn typeorm migration:revert -d ./src/config/datasource.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
@@ -27,6 +32,8 @@
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/swagger": "^11.2.6",
     "@nestjs/typeorm": "^11.0.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.3",
     "joi": "^18.0.2",
     "pg": "^8.18.0",
     "reflect-metadata": "^0.2.2",

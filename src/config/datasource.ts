@@ -15,5 +15,5 @@ export default new DataSource({
   database: process.env.POSTGRES_DB,
 
   entities: [join(__dirname, '../**/*.entity.ts')],
-  migrations: [join(__dirname, '../migrations/*.ts')],
+  migrations: [join(__dirname, '../database/migrations/*.ts')],
 });

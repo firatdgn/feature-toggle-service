@@ -24,9 +24,6 @@ export class AdminUser {
   @Column({ nullable: true })
   password: string;
 
-  @Column({ default: false })
-  isAdmin: boolean;
-
   @CreateDateColumn({
     default: () => 'now()',
   })

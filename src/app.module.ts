@@ -9,6 +9,7 @@ import { redisConfig } from './config/redis.config';
 import { rateLimitConfig } from './config/rate-limit.config';
 import { join } from 'path';
 import { AuthModule } from './modules/auth/auth.module';
+import { FeaturesModule } from './modules/features/features.module';
 import { RedisModule } from './shared/modules/redis/redis.module';
 import { RateLimitModule } from './shared/modules/rate-limit/rate-limit.module';
 
@@ -33,6 +34,7 @@ import { RateLimitModule } from './shared/modules/rate-limit/rate-limit.module';
     }),
     RedisModule,
     AuthModule,
+    FeaturesModule,
     RateLimitModule,
   ],
   controllers: [AppController],

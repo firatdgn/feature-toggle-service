@@ -2,11 +2,8 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  JoinColumn,
-  ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { FeatureFlag } from './feature-flag.entity';
 import { ActorType } from '../enums/actor-type.enum';
 import { AuditAction } from '../enums/audit-action.enum';
 
@@ -15,9 +12,11 @@ export class FeatureFlagAuditLog {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => FeatureFlag, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'feature_flag_id' })
-  featureFlag: FeatureFlag;
+  @Column({ name: 'feature_flag_id' })
+  featureFlagId: string;
+
+  @Column({ name: 'tenant_id' })
+  tenantId: string;
 
   @Column({
     type: 'enum',

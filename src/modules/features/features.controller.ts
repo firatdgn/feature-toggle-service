@@ -1,8 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   Query,
   UseInterceptors,
@@ -27,7 +30,7 @@ interface AuthenticatedUser {
 export class FeaturesController {
   constructor(private readonly featuresService: FeaturesService) { }
 
-  @Get()
+  @Get('feature-flags')
   getFeatureFlags(
     @Query() query: GetFeaturesQueryDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -68,5 +71,16 @@ export class FeaturesController {
     }
 
     return this.featuresService.upsertFeatureFlag({ ...dto, tenantId });
+  }
+
+  @Delete('feature-flag/:id')
+  @UseInterceptors(FeatureFlagAuditInterceptor)
+  deleteFeatureFlag(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    // Admin can delete any flag, tenant users can only delete their own
+    const tenantId = user.isAdmin ? undefined : user.tenantId;
+    return this.featuresService.deleteFeatureFlag(id, tenantId);
   }
 }

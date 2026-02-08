@@ -12,6 +12,7 @@ import { AuditAction } from '../enums/audit-action.enum';
 import { FeatureFlagResponseDto } from '../dto/feature-flag-response.dto';
 import { NoChangesException } from '../exceptions/no-changes.exception';
 import { FeatureFlag } from '../entities/feature-flag.entity';
+import { FeatureFlagAuditLogCacher } from '../cachers/feature-flag-audit-log.cacher';
 
 interface AuthenticatedUser {
   id: string;
@@ -26,7 +27,10 @@ interface RequestWithUser extends Request {
 
 @Injectable()
 export class FeatureFlagAuditInterceptor implements NestInterceptor {
-  constructor(private readonly featuresService: FeaturesService) { }
+  constructor(
+    private readonly featuresService: FeaturesService,
+    private readonly auditLogCacher: FeatureFlagAuditLogCacher,
+  ) { }
 
   async intercept(
     context: ExecutionContext,
@@ -110,12 +114,16 @@ export class FeatureFlagAuditInterceptor implements NestInterceptor {
 
         await this.featuresService.createAuditLog(
           response.id,
+          response.tenantId,
           action,
           actorId,
           actorType,
           before,
           after,
         );
+
+        // Invalidate audit log cache
+        await this.auditLogCacher.deleteByTenant(response.tenantId);
       }),
     );
   }

@@ -29,12 +29,20 @@ export class FeatureFlagAuditLogCacher extends BaseCache {
     }
   }
 
-  async deleteAuditLogs(page: number, limit: number, tenantId?: string): Promise<void> {
+
+  async deleteByTenant(tenantId?: string): Promise<void> {
     try {
-      await this.delete(this.buildKey(page, limit, tenantId));
+      const tenantPart = tenantId ?? 'all';
+      const deletePatterns = [
+        `feature-flag-audit-log:${tenantPart}:*`,
+      ];
+      if (tenantPart !== 'all') {
+        deletePatterns.push(`feature-flag-audit-log:all:*`);
+      }
+      await Promise.all(deletePatterns.map((pattern) => this.deleteByPattern(pattern)));
     } catch (error) {
       this.logger.error(error);
-      throw new InternalServerErrorException('Failed to delete audit logs');
+      throw new InternalServerErrorException('Failed to delete audit logs cache by pattern');
     }
   }
 }

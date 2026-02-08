@@ -84,12 +84,10 @@ export class FeaturesService {
 
     const queryBuilder = this.auditLogRepository
       .createQueryBuilder('auditLog')
-      .leftJoinAndSelect('auditLog.featureFlag', 'featureFlag')
-      .leftJoinAndSelect('featureFlag.tenant', 'tenant')
       .orderBy('auditLog.createdAt', 'DESC');
 
     if (tenantId) {
-      queryBuilder.andWhere('tenant.id = :tenantId', { tenantId });
+      queryBuilder.andWhere('auditLog.tenantId = :tenantId', { tenantId });
     }
 
     const skip = (page - 1) * limit;
@@ -211,6 +209,7 @@ export class FeaturesService {
 
   async createAuditLog(
     featureFlagId: string,
+    tenantId: string,
     action: AuditAction,
     actorId: string,
     actorType: ActorType,
@@ -218,7 +217,8 @@ export class FeaturesService {
     after: Record<string, unknown> | null,
   ): Promise<void> {
     const auditLog = this.auditLogRepository.create({
-      featureFlag: { id: featureFlagId } as any,
+      featureFlagId,
+      tenantId,
       action,
       actorId,
       actorType,
@@ -226,6 +226,34 @@ export class FeaturesService {
       after,
     });
     await this.auditLogRepository.save(auditLog);
+  }
+
+  async deleteFeatureFlag(
+    id: string,
+    tenantId?: string,
+  ): Promise<FeatureFlagResponseDto> {
+    const featureFlag = await this.featureFlagRepository.findOne({
+      where: { id },
+      relations: ['feature', 'tenant'],
+    });
+
+    if (!featureFlag) {
+      throw new NotFoundException(`Feature flag with id ${id} not found`);
+    }
+
+    // If tenantId provided (tenant user), verify flag belongs to that tenant
+    if (tenantId && featureFlag.tenant.id !== tenantId) {
+      throw new NotFoundException(`Feature flag with id ${id} not found`);
+    }
+
+    const response = FeatureFlagResponseDto.fromEntity(featureFlag);
+
+    await this.featureFlagRepository.remove(featureFlag);
+
+    // Invalidate caches
+    await this.invalidateFeatureFlagCaches(featureFlag.tenant.id, featureFlag.env);
+
+    return response;
   }
 
   private async invalidateFeatureFlagCaches(

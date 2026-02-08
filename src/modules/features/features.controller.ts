@@ -1,9 +1,19 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Post,
+  Query,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FeaturesService } from './features.service';
 import { PaginationQueryDto } from '../../shared/dto/pagination-query.dto';
 import { GetFeaturesQueryDto } from './dto/get-features-query.dto';
+import { UpsertFeatureFlagDto } from './dto/upsert-feature-flag.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApiBearerAuth } from '@nestjs/swagger';
+import { FeatureFlagAuditInterceptor } from './interceptors/feature-flag-audit.interceptor';
 
 interface AuthenticatedUser {
   id: string;
@@ -38,5 +48,25 @@ export class FeaturesController {
   ) {
     const tenantId = user.isAdmin ? undefined : user.tenantId;
     return this.featuresService.getAuditLogs(query.page, query.limit, tenantId);
+  }
+
+  @Post('feature-flag')
+  @UseInterceptors(FeatureFlagAuditInterceptor)
+  upsertFeatureFlag(
+    @Body() dto: UpsertFeatureFlagDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    // Tenant users can only manage their own tenant's flags
+    let tenantId: string;
+    if (user.isAdmin) {
+      tenantId = dto.tenantId;
+    } else {
+      if (!user.tenantId) {
+        throw new ForbiddenException('Tenant user must have a tenant ID');
+      }
+      tenantId = user.tenantId;
+    }
+
+    return this.featuresService.upsertFeatureFlag({ ...dto, tenantId });
   }
 }

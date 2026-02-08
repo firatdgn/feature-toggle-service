@@ -12,8 +12,7 @@ export abstract class BaseCache {
   ) { }
 
   async get(key: string): Promise<string | null> {
-    const result = await this.redis.get(key);
-    return result ? JSON.parse(result) : null;
+    return await this.redis.get(key);
   }
 
   async set(key: string, value: string | Buffer | number, ttl: number): Promise<void> {
@@ -22,5 +21,28 @@ export abstract class BaseCache {
 
   async delete(key: string): Promise<void> {
     await this.redis.del(key);
+  }
+
+  async deleteByPattern(pattern: string): Promise<number> {
+    let cursor = '0';
+    let deletedCount = 0;
+
+    do {
+      const [nextCursor, keys] = await this.redis.scan(
+        cursor,
+        'MATCH',
+        pattern,
+        'COUNT',
+        100,
+      );
+      cursor = nextCursor;
+
+      if (keys.length > 0) {
+        await this.redis.del(...keys);
+        deletedCount += keys.length;
+      }
+    } while (cursor !== '0');
+
+    return deletedCount;
   }
 }

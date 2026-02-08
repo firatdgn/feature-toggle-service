@@ -6,7 +6,7 @@ import { Env } from '../../core/enums/env.enums';
 @Injectable()
 export class FeatureFlagCacher extends BaseCache {
   private buildKey(page: number, limit: number, tenantId?: string, env?: Env): string {
-    return `feature-flag:${page}:${limit}:${tenantId ?? 'all'}:${env ?? 'all'}`;
+    return `feature-flag:${tenantId ?? 'all'}:${env ?? 'all'}:${page}:${limit}`;
   }
 
   async getFeatureFlags(
@@ -49,6 +49,18 @@ export class FeatureFlagCacher extends BaseCache {
     } catch (error) {
       this.logger.error(error);
       throw new InternalServerErrorException('Failed to delete feature flags cache');
+    }
+  }
+
+  async deleteByTenantAndEnv(tenantId?: string, env?: Env): Promise<number> {
+    try {
+      const tenantPart = tenantId ?? '*';
+      const envPart = env ?? '*';
+      const pattern = `feature-flag:${tenantPart}:${envPart}:*`;
+      return await this.deleteByPattern(pattern);
+    } catch (error) {
+      this.logger.error(error);
+      throw new InternalServerErrorException('Failed to delete feature flags cache by pattern');
     }
   }
 }

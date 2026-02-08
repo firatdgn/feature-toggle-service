@@ -7,13 +7,19 @@ import { FeaturesController } from './features.controller';
 import { FeaturesService } from './features.service';
 import { FeatureFlagAuditLogCacher } from './cachers/feature-flag-audit-log.cacher';
 import { FeatureFlagCacher } from './cachers/feature-flag.cacher';
+import { FeatureFlagAuditInterceptor } from './interceptors/feature-flag-audit.interceptor';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Feature, FeatureFlag, FeatureFlagAuditLog]),
   ],
   controllers: [FeaturesController],
-  providers: [FeaturesService, FeatureFlagAuditLogCacher, FeatureFlagCacher],
+  providers: [
+    FeaturesService,
+    FeatureFlagAuditLogCacher,
+    FeatureFlagCacher,
+    FeatureFlagAuditInterceptor,
+  ],
   exports: [FeaturesService],
 })
 export class FeaturesModule { }

@@ -36,10 +36,10 @@ export class FeatureFlagAuditLog {
   actorType: ActorType;
 
   @Column({ type: 'jsonb', nullable: true })
-  before: Record<string, unknown>;
+  before: Record<string, unknown> | null;
 
   @Column({ type: 'jsonb', nullable: true })
-  after: Record<string, unknown>;
+  after: Record<string, unknown> | null;
 
   @CreateDateColumn({
     default: () => 'now()',

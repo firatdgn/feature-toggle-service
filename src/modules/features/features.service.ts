@@ -1,13 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { FeatureFlagAuditLog } from './entities/feature-flag-audit-log.entity';
 import { FeatureFlag } from './entities/feature-flag.entity';
+import { Feature } from './entities/feature.entity';
 import { PaginatedResponseDto } from '../../shared/dto/paginated-response.dto';
 import { FeatureFlagAuditLogCacher } from './cachers/feature-flag-audit-log.cacher';
 import { FeatureFlagCacher } from './cachers/feature-flag.cacher';
 import { FeatureFlagResponseDto } from './dto/feature-flag-response.dto';
+import { UpsertFeatureFlagDto } from './dto/upsert-feature-flag.dto';
 import { Env } from '../core/enums/env.enums';
+import { ActorType } from './enums/actor-type.enum';
+import { AuditAction } from './enums/audit-action.enum';
 
 @Injectable()
 export class FeaturesService {
@@ -16,6 +20,8 @@ export class FeaturesService {
     private readonly auditLogRepository: Repository<FeatureFlagAuditLog>,
     @InjectRepository(FeatureFlag)
     private readonly featureFlagRepository: Repository<FeatureFlag>,
+    @InjectRepository(Feature)
+    private readonly featureRepository: Repository<Feature>,
     private readonly auditLogCacher: FeatureFlagAuditLogCacher,
     private readonly featureFlagCacher: FeatureFlagCacher,
   ) { }
@@ -96,4 +102,140 @@ export class FeaturesService {
     return new PaginatedResponseDto(data, total, page, limit);
   }
 
+  async upsertFeatureFlag(
+    dto: UpsertFeatureFlagDto,
+  ): Promise<FeatureFlagResponseDto> {
+    // Verify feature exists
+    const feature = await this.featureRepository.findOne({
+      where: { id: dto.featureId },
+    });
+    if (!feature) {
+      throw new NotFoundException(`Feature with id ${dto.featureId} not found`);
+    }
+
+    // Find existing feature flag by featureId + tenantId + env
+    const existingFlag = await this.findExistingFlag(dto.featureId, dto.tenantId, dto.env);
+
+    let savedFlag: FeatureFlag;
+
+    if (existingFlag) {
+      const result = await this.updateExistingFlag(existingFlag, dto);
+      savedFlag = result.savedFlag;
+    } else {
+      const result = await this.createNewFlag(dto);
+      savedFlag = result.savedFlag;
+    }
+
+    // Invalidate caches
+    await this.invalidateFeatureFlagCaches(dto.tenantId, dto.env);
+
+    return FeatureFlagResponseDto.fromEntity(savedFlag);
+  }
+
+  async findExistingFlag(
+    featureId: string,
+    tenantId: string,
+    env: Env,
+  ): Promise<FeatureFlag | null> {
+    return this.featureFlagRepository.findOne({
+      where: {
+        feature: { id: featureId },
+        tenant: { id: tenantId },
+        env,
+      },
+      relations: ['feature', 'tenant'],
+    });
+  }
+
+  async findFeatureFlagById(id: string): Promise<FeatureFlag | null> {
+    return this.featureFlagRepository.findOne({
+      where: { id },
+      relations: ['feature', 'tenant'],
+    });
+  }
+
+  private async updateExistingFlag(
+    existingFlag: FeatureFlag,
+    dto: UpsertFeatureFlagDto,
+  ): Promise<{ savedFlag: FeatureFlag; before: Record<string, unknown>; action: AuditAction }> {
+    const before = this.featureFlagToSnapshot(existingFlag);
+
+    existingFlag.enabled = dto.enabled;
+    existingFlag.limit = dto.limit ?? [];
+
+    const savedFlag = await this.featureFlagRepository.save(existingFlag);
+
+    return { savedFlag, before, action: AuditAction.UPDATE };
+  }
+
+  private async createNewFlag(
+    dto: UpsertFeatureFlagDto,
+  ): Promise<{ savedFlag: FeatureFlag; before: null; action: AuditAction }> {
+    const newFlag = this.featureFlagRepository.create({
+      feature: { id: dto.featureId },
+      tenant: { id: dto.tenantId },
+      env: dto.env,
+      enabled: dto.enabled,
+      limit: dto.limit ?? [],
+    });
+
+    const saved = await this.featureFlagRepository.save(newFlag);
+
+    // Reload with relations
+    const savedFlag = await this.featureFlagRepository.findOne({
+      where: { id: saved.id },
+      relations: ['feature', 'tenant'],
+    });
+
+    if (!savedFlag) {
+      throw new NotFoundException('Failed to reload feature flag after creation');
+    }
+
+    return { savedFlag, before: null, action: AuditAction.CREATE };
+  }
+
+  featureFlagToSnapshot(flag: FeatureFlag): Record<string, unknown> {
+    return {
+      id: flag.id,
+      featureId: flag.feature.id,
+      featureName: flag.feature.name,
+      tenantId: flag.tenant.id,
+      tenantName: flag.tenant.name,
+      env: flag.env,
+      enabled: flag.enabled,
+      limit: flag.limit,
+      createdAt: flag.createdAt,
+      updatedAt: flag.updatedAt,
+    };
+  }
+
+  async createAuditLog(
+    featureFlagId: string,
+    action: AuditAction,
+    actorId: string,
+    actorType: ActorType,
+    before: Record<string, unknown> | null,
+    after: Record<string, unknown> | null,
+  ): Promise<void> {
+    const auditLog = this.auditLogRepository.create({
+      featureFlag: { id: featureFlagId } as any,
+      action,
+      actorId,
+      actorType,
+      before: before ?? undefined,
+      after,
+    });
+    await this.auditLogRepository.save(auditLog);
+  }
+
+  private async invalidateFeatureFlagCaches(
+    tenantId: string,
+    env: Env,
+  ): Promise<void> {
+    // Invalidate all caches matching tenant and/or env using wildcard pattern
+    await this.featureFlagCacher.deleteByTenantAndEnv(tenantId, env);
+    await this.featureFlagCacher.deleteByTenantAndEnv(tenantId, undefined);
+    await this.featureFlagCacher.deleteByTenantAndEnv(undefined, env);
+    await this.featureFlagCacher.deleteByTenantAndEnv(undefined, undefined);
+  }
 }

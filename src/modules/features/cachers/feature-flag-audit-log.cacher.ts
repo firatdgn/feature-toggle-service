@@ -5,7 +5,7 @@ import { BaseCache } from "src/shared/modules/redis/BaseCache";
 @Injectable()
 export class FeatureFlagAuditLogCacher extends BaseCache {
   private buildKey(page: number, limit: number, tenantId?: string): string {
-    return `feature-flag-audit-log:${page}:${limit}:${tenantId ?? 'all'}`;
+    return `feature-flag-audit-log:${tenantId ?? 'all'}:${page}:${limit}`;
   }
 
   async getAuditLogs(page: number, limit: number, tenantId?: string): Promise<FeatureFlagAuditLog[]> {

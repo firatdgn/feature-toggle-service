@@ -3,6 +3,8 @@ import { DataSource } from 'typeorm';
 import { join } from 'path';
 import * as dotenv from 'dotenv';
 import { seedAdminUser } from './admin-user.seeder';
+import { seedTenants } from './tenant.seeder';
+import { seedFeatures } from './feature.seeder';
 
 dotenv.config();
 
@@ -25,6 +27,8 @@ async function runSeeders(): Promise<void> {
 
     // Seeder Functions
     await seedAdminUser(dataSource);
+    await seedTenants(dataSource);
+    await seedFeatures(dataSource);
 
     console.log('All seeders completed successfully!');
   } catch (error) {

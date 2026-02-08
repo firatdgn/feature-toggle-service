@@ -4,9 +4,12 @@ import { BaseCache } from "src/shared/modules/redis/BaseCache";
 
 @Injectable()
 export class FeatureFlagAuditLogCacher extends BaseCache {
+  private buildKey(page: number, limit: number, tenantId?: string): string {
+    return `feature-flag-audit-log:${page}:${limit}:${tenantId ?? 'all'}`;
+  }
 
   async getAuditLogs(page: number, limit: number, tenantId?: string): Promise<FeatureFlagAuditLog[]> {
-    const result = await this.get(`feature-flag-audit-log:${page}:${limit}:${tenantId}`);
+    const result = await this.get(this.buildKey(page, limit, tenantId));
     return result ? JSON.parse(result) as FeatureFlagAuditLog[] : [];
   }
 
@@ -14,7 +17,7 @@ export class FeatureFlagAuditLogCacher extends BaseCache {
     try {
       // We are caching the page and limit for decreasing on the fly generation in the app server.
       // This tradeoff is selected because app server has higher priority than cache server.
-      await this.set(`feature-flag-audit-log:${page}:${limit}:${tenantId}`, JSON.stringify({
+      await this.set(this.buildKey(page, limit, tenantId), JSON.stringify({
         data,
         total: data.length,
         page,
@@ -28,7 +31,7 @@ export class FeatureFlagAuditLogCacher extends BaseCache {
 
   async deleteAuditLogs(page: number, limit: number, tenantId?: string): Promise<void> {
     try {
-      await this.delete(`feature-flag-audit-log:${page}:${limit}:${tenantId}`);
+      await this.delete(this.buildKey(page, limit, tenantId));
     } catch (error) {
       this.logger.error(error);
       throw new InternalServerErrorException('Failed to delete audit logs');

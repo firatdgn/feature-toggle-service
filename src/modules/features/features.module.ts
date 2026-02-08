@@ -6,13 +6,14 @@ import { FeatureFlagAuditLog } from './entities/feature-flag-audit-log.entity';
 import { FeaturesController } from './features.controller';
 import { FeaturesService } from './features.service';
 import { FeatureFlagAuditLogCacher } from './cachers/feature-flag-audit-log.cacher';
+import { FeatureFlagCacher } from './cachers/feature-flag.cacher';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Feature, FeatureFlag, FeatureFlagAuditLog]),
   ],
   controllers: [FeaturesController],
-  providers: [FeaturesService, FeatureFlagAuditLogCacher],
+  providers: [FeaturesService, FeatureFlagAuditLogCacher, FeatureFlagCacher],
   exports: [FeaturesService],
 })
 export class FeaturesModule { }

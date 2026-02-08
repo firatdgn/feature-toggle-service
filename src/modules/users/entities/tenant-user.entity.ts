@@ -27,7 +27,7 @@ export class TenantUser {
   @Column({ nullable: true })
   password: string;
 
-  @ManyToOne(() => Tenant, (tenant) => tenant.tenantUsers)
+  @ManyToOne(() => Tenant, (tenant) => tenant.tenantUsers, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'tenant_id' })
   tenant: Tenant;
 

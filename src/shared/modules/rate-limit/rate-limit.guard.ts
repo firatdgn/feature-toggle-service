@@ -7,13 +7,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { RateLimitService } from './rate-limit.service';
-
-interface AuthenticatedUser {
-  id: string;
-  email: string;
-  isAdmin: boolean;
-  tenantId?: string;
-}
+import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
 interface RequestWithUser extends Request {
   user?: AuthenticatedUser;
@@ -21,7 +15,7 @@ interface RequestWithUser extends Request {
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  constructor(private readonly rateLimitService: RateLimitService) {}
+  constructor(private readonly rateLimitService: RateLimitService) { }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<RequestWithUser>();

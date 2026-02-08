@@ -6,24 +6,23 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FeaturesService } from './features.service';
 import { PaginationQueryDto } from '../../shared/dto/pagination-query.dto';
 import { GetFeaturesQueryDto } from './dto/get-features-query.dto';
 import { UpsertFeatureFlagDto } from './dto/upsert-feature-flag.dto';
+import { CreateFeatureDto } from './dto/create-feature.dto';
+import { UpdateFeatureDto } from './dto/update-feature.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { FeatureFlagAuditInterceptor } from './interceptors/feature-flag-audit.interceptor';
-
-interface AuthenticatedUser {
-  id: string;
-  email: string;
-  isAdmin: boolean;
-  tenantId?: string;
-}
+import { AdminGuard } from '../auth/guards/admin.guard';
+import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
 @ApiBearerAuth('jwt-auth')
 @Controller('features')
@@ -82,5 +81,38 @@ export class FeaturesController {
     // Admin can delete any flag, tenant users can only delete their own
     const tenantId = user.isAdmin ? undefined : user.tenantId;
     return this.featuresService.deleteFeatureFlag(id, tenantId);
+  }
+
+  // Feature CRUD endpoints
+
+  @Get()
+  getFeatures(@Query() query: PaginationQueryDto) {
+    return this.featuresService.getFeatures(query.page, query.limit);
+  }
+
+  @Get(':id')
+  getFeatureById(@Param('id', ParseUUIDPipe) id: string) {
+    return this.featuresService.getFeatureById(id);
+  }
+
+  @Post()
+  @UseGuards(AdminGuard)
+  createFeature(@Body() dto: CreateFeatureDto) {
+    return this.featuresService.createFeature(dto);
+  }
+
+  @Patch(':id')
+  @UseGuards(AdminGuard)
+  updateFeature(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateFeatureDto,
+  ) {
+    return this.featuresService.updateFeature(id, dto);
+  }
+
+  @Delete(':id')
+  @UseGuards(AdminGuard)
+  deleteFeature(@Param('id', ParseUUIDPipe) id: string) {
+    return this.featuresService.deleteFeature(id);
   }
 }

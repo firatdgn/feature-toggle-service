@@ -1,14 +1,18 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
-import { JwtPayload } from './strategies/jwt.strategy';
+import { JwtPayload } from './interfaces/jwt-payload.interface';
+import { AdminUserResponse } from './interfaces/admin-user-response.interface';
+import { TenantUserResponse } from './interfaces/tenant-user-response.interface';
+import { RegisterAdminDto } from './dto/register-admin.dto';
+import { RegisterTenantUserDto } from './dto/register-tenant-user.dto';
 
 @Injectable()
 export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
-  ) {}
+  ) { }
 
   async signInAdminUser(email: string, password: string) {
     const user = await this.usersService.findAdminByEmail(email);
@@ -62,6 +66,44 @@ export class AuthService {
 
     return {
       accessToken: await this.jwtService.signAsync(payload),
+    };
+  }
+
+  async registerAdminUser(dto: RegisterAdminDto): Promise<AdminUserResponse> {
+    const adminUser = await this.usersService.createAdminUser({
+      name: dto.name,
+      email: dto.email,
+      password: dto.password,
+    });
+
+    return {
+      id: adminUser.id,
+      name: adminUser.name,
+      email: adminUser.email,
+      createdAt: adminUser.createdAt,
+      updatedAt: adminUser.updatedAt,
+    };
+  }
+
+  async registerTenantUser(
+    dto: RegisterTenantUserDto,
+    tenantId: string,
+  ): Promise<TenantUserResponse> {
+    const tenantUser = await this.usersService.createTenantUser({
+      name: dto.name,
+      email: dto.email,
+      password: dto.password,
+      tenantId,
+    });
+
+    return {
+      id: tenantUser.id,
+      name: tenantUser.name,
+      email: tenantUser.email,
+      tenantId: tenantUser.tenant.id,
+      tenantName: tenantUser.tenant.name,
+      createdAt: tenantUser.createdAt,
+      updatedAt: tenantUser.updatedAt,
     };
   }
 }

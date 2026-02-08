@@ -13,13 +13,7 @@ import { FeatureFlagResponseDto } from '../dto/feature-flag-response.dto';
 import { NoChangesException } from '../exceptions/no-changes.exception';
 import { FeatureFlag } from '../entities/feature-flag.entity';
 import { FeatureFlagAuditLogCacher } from '../cachers/feature-flag-audit-log.cacher';
-
-interface AuthenticatedUser {
-  id: string;
-  email: string;
-  isAdmin: boolean;
-  tenantId?: string;
-}
+import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
 interface RequestWithUser extends Request {
   user?: AuthenticatedUser;

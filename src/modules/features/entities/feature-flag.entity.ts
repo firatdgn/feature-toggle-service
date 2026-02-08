@@ -20,11 +20,11 @@ export class FeatureFlag {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => Tenant, (tenant) => tenant.featureFlags)
+  @ManyToOne(() => Tenant, (tenant) => tenant.featureFlags, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'tenant_id' })
   tenant: Tenant;
 
-  @ManyToOne(() => Feature, (feature) => feature.featureFlags)
+  @ManyToOne(() => Feature, (feature) => feature.featureFlags, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'feature_id' })
   feature: Feature;
 

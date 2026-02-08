@@ -7,6 +7,11 @@ services:
     depends_on:
       - "redis"
       - "db"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DB_RATE_LIMIT: 0
+      REDIS_DB_CACHE: 1
 
   db:
     container_name: feature-toggle-api-postgres

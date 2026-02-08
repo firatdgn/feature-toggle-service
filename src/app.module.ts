@@ -5,16 +5,19 @@ import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import envSchema from './config/env.schema';
 import { dbConfig } from './config/db.config';
-
+import { redisConfig } from './config/redis.config';
+import { rateLimitConfig } from './config/rate-limit.config';
 import { join } from 'path';
 import { AuthModule } from './modules/auth/auth.module';
+import { RedisModule } from './shared/modules/redis/redis.module';
+import { RateLimitModule } from './shared/modules/rate-limit/rate-limit.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       validationSchema: envSchema,
       isGlobal: true,
-      load: [dbConfig],
+      load: [dbConfig, redisConfig, rateLimitConfig],
     }),
     TypeOrmModule.forRootAsync({
       inject: [dbConfig.KEY],
@@ -28,9 +31,11 @@ import { AuthModule } from './modules/auth/auth.module';
         entities: [join(__dirname, '**/*.entity.{ts,js}')],
       }),
     }),
+    RedisModule,
     AuthModule,
+    RateLimitModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }

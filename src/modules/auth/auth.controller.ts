@@ -15,7 +15,7 @@ import { RegisterTenantUserDto } from './dto/register-tenant-user.dto';
 import { Public } from 'src/shared/decorators/public.decorator';
 import { AdminGuard } from './guards/admin.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
-import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
+import type { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
 @Controller('auth')
 export class AuthController {

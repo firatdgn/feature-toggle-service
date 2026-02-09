@@ -1,24 +1,36 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { FeatureFlagAuditLog } from './entities/feature-flag-audit-log.entity';
-import { FeatureFlag } from './entities/feature-flag.entity';
-import { Feature } from './entities/feature.entity';
-import { PaginatedResponseDto } from '../../shared/dto/paginated-response.dto';
-import { FeatureFlagAuditLogCacher } from './cachers/feature-flag-audit-log.cacher';
-import { FeatureFlagCacher } from './cachers/feature-flag.cacher';
-import { FeatureCacher } from './cachers/feature.cacher';
-import { FeatureFlagResponseDto } from './dto/feature-flag-response.dto';
-import { FeatureResponseDto } from './dto/feature-response.dto';
-import { UpsertFeatureFlagDto } from './dto/upsert-feature-flag.dto';
-import { CreateFeatureDto } from './dto/create-feature.dto';
-import { UpdateFeatureDto } from './dto/update-feature.dto';
-import { Env } from '../core/enums/env.enums';
-import { ActorType } from './enums/actor-type.enum';
-import { AuditAction } from './enums/audit-action.enum';
+import { FeatureFlagAuditLog } from '../entities/feature-flag-audit-log.entity';
+import { FeatureFlag } from '../entities/feature-flag.entity';
+import { Feature } from '../entities/feature.entity';
+import { PaginatedResponseDto } from '../../../shared/dto/paginated-response.dto';
+import { FeatureFlagAuditLogCacher } from '../cachers/feature-flag-audit-log.cacher';
+import { FeatureFlagCacher } from '../cachers/feature-flag.cacher';
+import { FeatureFlagResponseDto } from '../dto/feature-flag-response.dto';
+import { UpsertFeatureFlagDto } from '../dto/upsert-feature-flag.dto';
+import { PromoteFeatureFlagsDto } from '../dto/promote-feature-flags.dto';
+import {
+  PromoteFeatureFlagsResponseDto,
+  PromoteFeatureFlagsDryRunResponseDto,
+  PromoteFeatureFlagsExecuteResponseDto,
+  FeatureFlagSnapshot,
+  ConflictItem,
+  PromoteItem,
+  FeatureFlagDiff,
+} from '../dto/promote-feature-flags-response.dto';
+import { Env } from '../../core/enums/env.enums';
+import { ActorType } from '../enums/actor-type.enum';
+import { AuditAction } from '../enums/audit-action.enum';
+import { ConflictStrategy } from '../enums/conflict-strategy.enum';
 
 @Injectable()
-export class FeaturesService {
+export class FeatureFlagsService {
   constructor(
     @InjectRepository(FeatureFlagAuditLog)
     private readonly auditLogRepository: Repository<FeatureFlagAuditLog>,
@@ -28,7 +40,6 @@ export class FeaturesService {
     private readonly featureRepository: Repository<Feature>,
     private readonly auditLogCacher: FeatureFlagAuditLogCacher,
     private readonly featureFlagCacher: FeatureFlagCacher,
-    private readonly featureCacher: FeatureCacher,
   ) { }
 
   async getFeatureFlags(
@@ -105,9 +116,9 @@ export class FeaturesService {
     return new PaginatedResponseDto(data, total, page, limit);
   }
 
-  async upsertFeatureFlag(
+  async upsertFeatureFlagWithBefore(
     dto: UpsertFeatureFlagDto,
-  ): Promise<FeatureFlagResponseDto> {
+  ): Promise<{ response: FeatureFlagResponseDto; before: Record<string, unknown> | null; isUpdate: boolean }> {
     // Verify feature exists
     const feature = await this.featureRepository.findOne({
       where: { id: dto.featureId },
@@ -120,8 +131,12 @@ export class FeaturesService {
     const existingFlag = await this.findExistingFlag(dto.featureId, dto.tenantId, dto.env);
 
     let savedFlag: FeatureFlag;
+    let before: Record<string, unknown> | null = null;
+    let isUpdate = false;
 
     if (existingFlag) {
+      before = this.featureFlagToSnapshot(existingFlag);
+      isUpdate = true;
       const result = await this.updateExistingFlag(existingFlag, dto);
       savedFlag = result.savedFlag;
     } else {
@@ -132,7 +147,16 @@ export class FeaturesService {
     // Invalidate caches
     await this.invalidateFeatureFlagCaches(dto.tenantId, dto.env);
 
-    return FeatureFlagResponseDto.fromEntity(savedFlag);
+    return {
+      response: FeatureFlagResponseDto.fromEntity(savedFlag),
+      before,
+      isUpdate,
+    };
+  }
+
+  async upsertFeatureFlag(dto: UpsertFeatureFlagDto): Promise<FeatureFlagResponseDto> {
+    const result = await this.upsertFeatureFlagWithBefore(dto);
+    return result.response;
   }
 
   async findExistingFlag(
@@ -153,6 +177,19 @@ export class FeaturesService {
   async findFeatureFlagById(id: string): Promise<FeatureFlag | null> {
     return this.featureFlagRepository.findOne({
       where: { id },
+      relations: ['feature', 'tenant'],
+    });
+  }
+
+  async findFlagsByTenantAndEnv(
+    tenantId: string,
+    env: Env,
+  ): Promise<FeatureFlag[]> {
+    return this.featureFlagRepository.find({
+      where: {
+        tenant: { id: tenantId },
+        env,
+      },
       relations: ['feature', 'tenant'],
     });
   }
@@ -272,86 +309,174 @@ export class FeaturesService {
     await this.featureFlagCacher.deleteByTenantAndEnv(undefined, undefined);
   }
 
-  // Feature CRUD methods
+  // Promote feature flags
 
-  async getFeatures(
-    page: number,
-    limit: number,
-  ): Promise<PaginatedResponseDto<FeatureResponseDto>> {
-    const cached = await this.featureCacher.getFeatures(page, limit);
-    if (cached) {
-      return new PaginatedResponseDto(cached.data, cached.total, page, limit);
+  async promoteFeatureFlags(
+    dto: PromoteFeatureFlagsDto,
+    tenantId: string,
+  ): Promise<PromoteFeatureFlagsResponseDto> {
+    // Validate source and target are different
+    if (dto.sourceEnv === dto.targetEnv) {
+      throw new BadRequestException('Source and target environments must be different');
     }
 
-    const skip = (page - 1) * limit;
-    const [entities, total] = await this.featureRepository.findAndCount({
-      order: { createdAt: 'DESC' },
-      skip,
-      take: limit,
+    // Fetch all flags from source environment
+    const sourceFlags = await this.featureFlagRepository.find({
+      where: {
+        tenant: { id: tenantId },
+        env: dto.sourceEnv,
+      },
+      relations: ['feature', 'tenant'],
     });
 
-    const data = entities.map(FeatureResponseDto.fromEntity);
-    await this.featureCacher.setFeatures(page, limit, data, total);
+    if (sourceFlags.length === 0) {
+      throw new NotFoundException(`No feature flags found in ${dto.sourceEnv} environment`);
+    }
 
-    return new PaginatedResponseDto(data, total, page, limit);
+    // Categorize flags
+    const conflicts: ConflictItem[] = [];
+    const toCreate: PromoteItem[] = [];
+    const toUpdate: PromoteItem[] = [];
+    const toSkip: PromoteItem[] = [];
+
+    for (const sourceFlag of sourceFlags) {
+      const targetFlag = await this.findExistingFlag(
+        sourceFlag.feature.id,
+        tenantId,
+        dto.targetEnv,
+      );
+
+      const sourceSnapshot = this.toFlagSnapshot(sourceFlag);
+      const promoteItem: PromoteItem = {
+        featureId: sourceFlag.feature.id,
+        featureName: sourceFlag.feature.name,
+        source: sourceSnapshot,
+      };
+
+      if (targetFlag) {
+        // Conflict exists
+        const targetSnapshot = this.toFlagSnapshot(targetFlag);
+        const diff = this.computeDiff(sourceFlag, targetFlag);
+
+        conflicts.push({
+          featureId: sourceFlag.feature.id,
+          featureName: sourceFlag.feature.name,
+          source: sourceSnapshot,
+          target: targetSnapshot,
+          diff,
+        });
+
+        // Categorize based on conflict strategy
+        if (dto.conflictStrategy === ConflictStrategy.OVERWRITE) {
+          toUpdate.push(promoteItem);
+        } else if (dto.conflictStrategy === ConflictStrategy.SKIP) {
+          toSkip.push(promoteItem);
+        }
+        // FAIL strategy will be handled after categorization
+      } else {
+        toCreate.push(promoteItem);
+      }
+    }
+
+    // Handle FAIL strategy
+    if (dto.conflictStrategy === ConflictStrategy.FAIL && conflicts.length > 0) {
+      throw new ConflictException({
+        message: `${conflicts.length} conflict(s) found. Use 'overwrite' or 'skip' strategy to proceed.`,
+        conflicts,
+      });
+    }
+
+    // Dry-run mode: return preview
+    if (dto.dryRun) {
+      const response: PromoteFeatureFlagsDryRunResponseDto = {
+        dryRun: true,
+        sourceEnv: dto.sourceEnv,
+        targetEnv: dto.targetEnv,
+        conflicts,
+        toCreate,
+        toUpdate,
+        toSkip,
+      };
+      return response;
+    }
+
+    // Execute mode: apply changes
+    const created: PromoteItem[] = [];
+    const updated: PromoteItem[] = [];
+    const skipped: PromoteItem[] = [...toSkip];
+
+    // Process flags to create (audit logging handled by interceptor)
+    for (const item of toCreate) {
+      const sourceFlag = sourceFlags.find((f) => f.feature.id === item.featureId)!;
+      await this.upsertFeatureFlag({
+        featureId: sourceFlag.feature.id,
+        tenantId,
+        env: dto.targetEnv,
+        enabled: sourceFlag.enabled,
+        limit: sourceFlag.limit,
+      });
+      created.push(item);
+    }
+
+    // Process flags to update (audit logging handled by interceptor)
+    for (const item of toUpdate) {
+      const sourceFlag = sourceFlags.find((f) => f.feature.id === item.featureId)!;
+      await this.upsertFeatureFlag({
+        featureId: sourceFlag.feature.id,
+        tenantId,
+        env: dto.targetEnv,
+        enabled: sourceFlag.enabled,
+        limit: sourceFlag.limit,
+      });
+      updated.push(item);
+    }
+
+    // Invalidate caches for target environment
+    await this.invalidateFeatureFlagCaches(tenantId, dto.targetEnv);
+
+    const response: PromoteFeatureFlagsExecuteResponseDto = {
+      dryRun: false,
+      sourceEnv: dto.sourceEnv,
+      targetEnv: dto.targetEnv,
+      created,
+      updated,
+      skipped,
+    };
+    return response;
   }
 
-  async getFeatureById(id: string): Promise<FeatureResponseDto> {
-    const cached = await this.featureCacher.getFeature(id);
-    if (cached) {
-      return cached;
-    }
-
-    const feature = await this.featureRepository.findOne({ where: { id } });
-    if (!feature) {
-      throw new NotFoundException(`Feature with id ${id} not found`);
-    }
-
-    const dto = FeatureResponseDto.fromEntity(feature);
-    await this.featureCacher.setFeature(id, dto);
-
-    return dto;
+  private toFlagSnapshot(flag: FeatureFlag): FeatureFlagSnapshot {
+    return {
+      id: flag.id,
+      featureId: flag.feature.id,
+      featureName: flag.feature.name,
+      env: flag.env,
+      enabled: flag.enabled,
+      limit: flag.limit ?? [],
+      createdAt: flag.createdAt,
+      updatedAt: flag.updatedAt,
+    };
   }
 
-  async createFeature(dto: CreateFeatureDto): Promise<FeatureResponseDto> {
-    const feature = this.featureRepository.create({
-      name: dto.name,
-    });
+  private computeDiff(source: FeatureFlag, target: FeatureFlag): FeatureFlagDiff {
+    const diff: FeatureFlagDiff = {};
 
-    const saved = await this.featureRepository.save(feature);
-    await this.featureCacher.invalidateAll();
-
-    return FeatureResponseDto.fromEntity(saved);
-  }
-
-  async updateFeature(id: string, dto: UpdateFeatureDto): Promise<FeatureResponseDto> {
-    const feature = await this.featureRepository.findOne({ where: { id } });
-    if (!feature) {
-      throw new NotFoundException(`Feature with id ${id} not found`);
+    if (source.enabled !== target.enabled) {
+      diff.enabled = {
+        from: target.enabled,
+        to: source.enabled,
+      };
     }
 
-    if (dto.name !== undefined) {
-      feature.name = dto.name;
+    const sourceLimit = JSON.stringify(source.limit ?? []);
+    const targetLimit = JSON.stringify(target.limit ?? []);
+    if (sourceLimit !== targetLimit) {
+      diff.limit = {
+        from: target.limit ?? [],
+        to: source.limit ?? [],
+      };
     }
 
-    const saved = await this.featureRepository.save(feature);
-    await this.featureCacher.invalidateAll();
-
-    return FeatureResponseDto.fromEntity(saved);
-  }
-
-  async deleteFeature(id: string): Promise<FeatureResponseDto> {
-    const feature = await this.featureRepository.findOne({ where: { id } });
-    if (!feature) {
-      throw new NotFoundException(`Feature with id ${id} not found`);
-    }
-
-    const dto = FeatureResponseDto.fromEntity(feature);
-    await this.featureRepository.remove(feature);
-    await this.featureCacher.invalidateAll();
-    // Also invalidate feature flag caches since related flags are cascade deleted
-    await this.featureFlagCacher.deleteByTenantAndEnv(undefined, undefined);
-
-    return dto;
+    return diff;
   }
 }

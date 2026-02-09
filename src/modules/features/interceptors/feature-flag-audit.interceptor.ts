@@ -4,14 +4,12 @@ import {
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
-import { Observable, tap } from 'rxjs';
+import { Observable, from, switchMap } from 'rxjs';
 import { Request } from 'express';
-import { FeaturesService } from '../features.service';
+import { FeatureFlagsService } from '../services/feature-flags.service';
 import { ActorType } from '../enums/actor-type.enum';
 import { AuditAction } from '../enums/audit-action.enum';
 import { FeatureFlagResponseDto } from '../dto/feature-flag-response.dto';
-import { NoChangesException } from '../exceptions/no-changes.exception';
-import { FeatureFlag } from '../entities/feature-flag.entity';
 import { FeatureFlagAuditLogCacher } from '../cachers/feature-flag-audit-log.cacher';
 import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
@@ -19,17 +17,23 @@ interface RequestWithUser extends Request {
   user?: AuthenticatedUser;
 }
 
+interface UpsertResponse {
+  response: FeatureFlagResponseDto;
+  before: Record<string, unknown> | null;
+  isUpdate: boolean;
+}
+
 @Injectable()
 export class FeatureFlagAuditInterceptor implements NestInterceptor {
   constructor(
-    private readonly featuresService: FeaturesService,
+    private readonly featureFlagsService: FeatureFlagsService,
     private readonly auditLogCacher: FeatureFlagAuditLogCacher,
   ) { }
 
   async intercept(
     context: ExecutionContext,
     next: CallHandler,
-  ): Promise<Observable<any>> {
+  ): Promise<Observable<FeatureFlagResponseDto>> {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
     const method = request.method;
 
@@ -45,105 +49,81 @@ export class FeatureFlagAuditInterceptor implements NestInterceptor {
 
     const actorId = user.id;
     const actorType = user.isAdmin ? ActorType.ADMIN : ActorType.TENANT;
-
-    // Determine how to find existing flag
-    const body = request.body;
     const params = request.params;
 
-    let before: Record<string, unknown> | null = null;
-
-    // Try to find existing flag using route param (id) or body fields
-    if (params.id) {
-      const existingFlag = await this.featuresService.findFeatureFlagById(params.id as string);
+    // For DELETE, capture "before" state now (using validated UUID from ParseUUIDPipe)
+    let deleteBeforeState: Record<string, unknown> | null = null;
+    if (method === 'DELETE' && params.id) {
+      const existingFlag = await this.featureFlagsService.findFeatureFlagById(params.id as string);
       if (existingFlag) {
-        before = this.featuresService.featureFlagToSnapshot(existingFlag);
+        deleteBeforeState = this.featureFlagsService.featureFlagToSnapshot(existingFlag);
       }
-    } else if (body.featureId && body.env) {
-      // For upsert, use body fields to find existing flag
-      const tenantId = user.isAdmin ? body.tenantId : user.tenantId;
-      if (tenantId) {
-        const existingFlag = await this.featuresService.findExistingFlag(
-          body.featureId,
-          tenantId,
-          body.env,
-        );
-        if (existingFlag) {
-          // Check if there are any changes
-          if (this.hasNoChanges(existingFlag, body)) {
-            throw new NoChangesException();
-          }
-          before = this.featuresService.featureFlagToSnapshot(existingFlag);
-        }
-      }
-    }
-
-    // Determine action based on method and whether flag exists
-    let action: AuditAction;
-    if (method === 'DELETE') {
-      action = AuditAction.DELETE;
-    } else if (before) {
-      action = AuditAction.UPDATE;
-    } else {
-      action = AuditAction.CREATE;
     }
 
     return next.handle().pipe(
-      tap(async (response: FeatureFlagResponseDto) => {
-        if (!response || !response.id) {
-          return;
-        }
-
-        const after = method === 'DELETE' ? null : {
-          id: response.id,
-          featureId: response.featureId,
-          featureName: response.featureName,
-          tenantId: response.tenantId,
-          tenantName: response.tenantName,
-          env: response.env,
-          enabled: response.enabled,
-          limit: response.limit,
-          createdAt: response.createdAt,
-          updatedAt: response.updatedAt,
-        };
-
-        await this.featuresService.createAuditLog(
-          response.id,
-          response.tenantId,
-          action,
-          actorId,
-          actorType,
-          before,
-          after,
-        );
-
-        // Invalidate audit log cache
-        await this.auditLogCacher.deleteByTenant(response.tenantId);
+      switchMap((result: UpsertResponse | FeatureFlagResponseDto) => {
+        return from(this.handleResponse(result, method, actorId, actorType, deleteBeforeState));
       }),
     );
   }
 
-  private hasNoChanges(
-    existingFlag: FeatureFlag,
-    body: { enabled?: boolean; limit?: unknown[]; env?: string },
-  ): boolean {
-    // Compare enabled
-    if (body.enabled !== undefined && body.enabled !== existingFlag.enabled) {
-      return false;
+  private async handleResponse(
+    result: UpsertResponse | FeatureFlagResponseDto,
+    method: string,
+    actorId: string,
+    actorType: ActorType,
+    deleteBeforeState: Record<string, unknown> | null,
+  ): Promise<FeatureFlagResponseDto> {
+    // Handle DELETE response
+    if (method === 'DELETE') {
+      const response = result as FeatureFlagResponseDto;
+      if (response?.id) {
+        await this.featureFlagsService.createAuditLog(
+          response.id,
+          response.tenantId,
+          AuditAction.DELETE,
+          actorId,
+          actorType,
+          deleteBeforeState,
+          null,
+        );
+        await this.auditLogCacher.deleteByTenant(response.tenantId);
+      }
+      return response;
     }
 
-    // Compare env
-    if (body.env !== undefined && body.env !== existingFlag.env) {
-      return false;
+    // Handle POST/upsert response
+    const upsertResult = result as UpsertResponse;
+    const response = upsertResult.response;
+
+    if (response?.id) {
+      const action = upsertResult.isUpdate ? AuditAction.UPDATE : AuditAction.CREATE;
+      const after = {
+        id: response.id,
+        featureId: response.featureId,
+        featureName: response.featureName,
+        tenantId: response.tenantId,
+        tenantName: response.tenantName,
+        env: response.env,
+        enabled: response.enabled,
+        limit: response.limit,
+        createdAt: response.createdAt,
+        updatedAt: response.updatedAt,
+      };
+
+      await this.featureFlagsService.createAuditLog(
+        response.id,
+        response.tenantId,
+        action,
+        actorId,
+        actorType,
+        upsertResult.before,
+        after,
+      );
+      await this.auditLogCacher.deleteByTenant(response.tenantId);
     }
 
-    // Compare limit (deep comparison)
-    const existingLimit = existingFlag.limit ?? [];
-    const bodyLimit = body.limit ?? [];
-
-    if (JSON.stringify(existingLimit) !== JSON.stringify(bodyLimit)) {
-      return false;
-    }
-
-    return true;
+    // Return only the response DTO (not the full upsert result)
+    return response;
   }
 }

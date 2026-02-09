@@ -4,24 +4,11 @@ import {
   IsEnum,
   IsOptional,
   IsUUID,
-  ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
 import { Env } from '../../core/enums/env.enums';
 import { ApiProperty } from '@nestjs/swagger';
-
-class UserLimitDto {
-  type: 'user';
-
-  @IsArray()
-  target: string[];
-}
-
-class PercentageLimitDto {
-  type: 'percentage';
-
-  rollout: number;
-}
+import { UserLimit } from '../interfaces/user-limit.interface';
+import { PercentageLimit } from '../interfaces/percentage-limit.interface';
 
 export class UpsertFeatureFlagDto {
   @IsUUID()
@@ -30,7 +17,7 @@ export class UpsertFeatureFlagDto {
   @IsUUID()
   tenantId: string;
 
-  @IsEnum(Env)
+  @IsEnum(Env, { message: 'Invalid environment. Valid values: dev, staging, production' })
   env: Env;
 
   @IsBoolean()
@@ -38,8 +25,6 @@ export class UpsertFeatureFlagDto {
 
   @IsOptional()
   @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => Object)
   @ApiProperty({ example: [{ type: 'user', target: ['1', '2'] }, { type: 'percentage', rollout: 50 }] })
-  limit?: (UserLimitDto | PercentageLimitDto)[];
+  limit?: (UserLimit | PercentageLimit)[];
 }

@@ -18,7 +18,7 @@ import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { PaginationQueryDto } from '../../shared/dto/pagination-query.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AdminGuard } from '../auth/guards/admin.guard';
-import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
+import type { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
 @ApiBearerAuth('jwt-auth')
 @Controller('tenants')

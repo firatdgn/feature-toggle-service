@@ -4,6 +4,7 @@ import {
   Entity,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { Env } from '../../core/enums/env.enums';
 import { ActorType } from '../enums/actor-type.enum';
 import { AuditAction } from '../enums/audit-action.enum';
 
@@ -17,6 +18,12 @@ export class FeatureFlagAuditLog {
 
   @Column({ name: 'tenant_id' })
   tenantId: string;
+
+  @Column({
+    type: 'enum',
+    enum: Env,
+  })
+  env: Env;
 
   @Column({
     type: 'enum',

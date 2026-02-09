@@ -258,9 +258,13 @@ export class FeatureFlagsService {
     before: Record<string, unknown> | null,
     after: Record<string, unknown> | null,
   ): Promise<void> {
+    // Extract env from after snapshot (for CREATE/UPDATE) or before snapshot (for DELETE)
+    const env = (after?.env ?? before?.env) as Env;
+
     const auditLog = this.auditLogRepository.create({
       featureFlagId,
       tenantId,
+      env,
       action,
       actorId,
       actorType,

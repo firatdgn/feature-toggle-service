@@ -8,21 +8,42 @@ services:
       - "redis"
       - "db"
     environment:
+      # Database
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_USERNAME: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: feature_toggle_service
+
+      # JWT
+      JWT_SECRET: secret
+      JWT_EXPIRES_IN: 1d
+
+      # Redis
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_DB_RATE_LIMIT: 0
       REDIS_DB_CACHE: 1
 
+      # Rate Limit - Burst (per second)
+      RATE_LIMIT_BURST_CAPACITY: 10
+      RATE_LIMIT_BURST_REFILL_RATE: 10
+      RATE_LIMIT_BURST_INTERVAL: 1000
+
+      # Rate Limit - Sustained (per minute)
+      RATE_LIMIT_SUSTAINED_CAPACITY: 100
+      RATE_LIMIT_SUSTAINED_REFILL_RATE: 100
+      RATE_LIMIT_SUSTAINED_INTERVAL: 60000
   db:
     container_name: feature-toggle-api-postgres
     image: postgres:18
     env_file:
       - .env
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
       PGDATA: /data/postgres
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_DB: feature_toggle_service
     volumes:
       - db:/data/postgres
     ports:

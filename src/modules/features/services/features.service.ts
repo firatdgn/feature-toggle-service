@@ -8,6 +8,7 @@ import { FeatureFlagCacher } from '../cachers/feature-flag.cacher';
 import { FeatureResponseDto } from '../dto/feature-response.dto';
 import { CreateFeatureDto } from '../dto/create-feature.dto';
 import { UpdateFeatureDto } from '../dto/update-feature.dto';
+import { MetricsService } from '../../../shared/modules/metrics/metrics.service';
 
 @Injectable()
 export class FeaturesService {
@@ -16,6 +17,7 @@ export class FeaturesService {
     private readonly featureRepository: Repository<Feature>,
     private readonly featureCacher: FeatureCacher,
     private readonly featureFlagCacher: FeatureFlagCacher,
+    private readonly metricsService: MetricsService,
   ) { }
 
   async getFeatures(
@@ -24,8 +26,11 @@ export class FeaturesService {
   ): Promise<PaginatedResponseDto<FeatureResponseDto>> {
     const cached = await this.featureCacher.getFeatures(page, limit);
     if (cached) {
+      this.metricsService.incrementCacheHit('feature');
       return new PaginatedResponseDto(cached.data, cached.total, page, limit);
     }
+
+    this.metricsService.incrementCacheMiss('feature');
 
     const skip = (page - 1) * limit;
     const [entities, total] = await this.featureRepository.findAndCount({
@@ -43,8 +48,11 @@ export class FeaturesService {
   async getFeatureById(id: string): Promise<FeatureResponseDto> {
     const cached = await this.featureCacher.getFeature(id);
     if (cached) {
+      this.metricsService.incrementCacheHit('feature');
       return cached;
     }
+
+    this.metricsService.incrementCacheMiss('feature');
 
     const feature = await this.featureRepository.findOne({ where: { id } });
     if (!feature) {

@@ -12,6 +12,7 @@ A scalable, multi-tenant feature flag management service built with NestJS, Type
 - **Redis caching** - Fast reads with TTL and automatic cache invalidation
 - **Rate limiting** - Per-tenant rate limits with Redis backend
 - **API documentation** - Swagger UI available at `/docs`
+- **Observability** - Prometheus metrics with Grafana dashboards
 
 ## Tech Stack
 
@@ -21,6 +22,7 @@ A scalable, multi-tenant feature flag management service built with NestJS, Type
 - **Cache**: Redis (ioredis)
 - **Authentication**: Passport.js + JWT
 - **Documentation**: Swagger/OpenAPI
+- **Monitoring**: Prometheus + Grafana
 - **Containerization**: Docker + Docker Compose
 
 ## Quick Start
@@ -120,6 +122,8 @@ This starts:
 - `db` - PostgreSQL database (port 5432)
 - `redis` - Redis cache (port 6379)
 - `redis-insights` - Redis management UI (port 5540)
+- `prometheus` - Metrics collection (port 9090)
+- `grafana` - Metrics visualization (port 3001, login: admin/admin)
 
 ## API Overview
 
@@ -323,6 +327,54 @@ feature-flag:{tenantId}:{env}:{page}:{limit}
 feature:{page}:{limit}
 tenant:{page}:{limit}
 audit-log:{tenantId}:{page}:{limit}
+```
+
+## Observability
+
+### Prometheus Metrics
+
+The application exposes metrics at `/metrics` endpoint:
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `feature_flag_requests_total` | Counter | Total HTTP requests by method, endpoint, status |
+| `feature_flag_operations_total` | Counter | Feature flag operations by type, tenant, env |
+| `http_request_duration_seconds` | Histogram | Request latency distribution |
+| `cache_hits_total` | Counter | Cache hit count by cache type |
+| `cache_misses_total` | Counter | Cache miss count by cache type |
+| `rate_limit_exceeded_total` | Counter | Rate limit exceeded events by tenant |
+
+Plus default Node.js metrics (memory, CPU, event loop, etc.)
+
+### Accessing Monitoring Tools
+
+| Tool | URL | Credentials |
+|------|-----|-------------|
+| Prometheus | http://localhost:9090 | - |
+| Grafana | http://localhost:3001 | admin / admin |
+| Metrics endpoint | http://localhost:3000/metrics | - |
+
+### Grafana Setup
+
+1. Access Grafana at `http://localhost:3001`
+2. Login with `admin` / `admin`
+3. Prometheus datasource is pre-configured
+4. Create dashboards or import community dashboards
+
+### Example PromQL Queries
+
+```promql
+# Request rate per endpoint
+rate(feature_flag_requests_total[5m])
+
+# Average request duration
+rate(http_request_duration_seconds_sum[5m]) / rate(http_request_duration_seconds_count[5m])
+
+# Cache hit ratio
+sum(rate(cache_hits_total[5m])) / (sum(rate(cache_hits_total[5m])) + sum(rate(cache_misses_total[5m])))
+
+# Rate limit exceeded per tenant
+sum by (tenant_id) (rate(rate_limit_exceeded_total[5m]))
 ```
 
 ## Project Structure

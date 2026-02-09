@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { RateLimitService } from './rate-limit.service';
+import { MetricsService } from '../metrics/metrics.service';
 import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
 interface RequestWithUser extends Request {
@@ -15,7 +16,10 @@ interface RequestWithUser extends Request {
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  constructor(private readonly rateLimitService: RateLimitService) { }
+  constructor(
+    private readonly rateLimitService: RateLimitService,
+    private readonly metricsService: MetricsService,
+  ) { }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
@@ -34,6 +38,10 @@ export class RateLimitGuard implements CanActivate {
     response.setHeader('X-RateLimit-Reset', result.resetTime);
 
     if (!result.allowed) {
+      // Track rate limit exceeded metric
+      const tenantId = request.user?.tenantId || 'anonymous';
+      this.metricsService.incrementRateLimitExceeded(tenantId);
+
       response.setHeader('Retry-After', result.resetTime);
       throw new HttpException(
         {

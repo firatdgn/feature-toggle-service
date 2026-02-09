@@ -11,6 +11,7 @@ import { ActorType } from '../enums/actor-type.enum';
 import { AuditAction } from '../enums/audit-action.enum';
 import { FeatureFlagResponseDto } from '../dto/feature-flag-response.dto';
 import { FeatureFlagAuditLogCacher } from '../cachers/feature-flag-audit-log.cacher';
+import { MetricsService } from '../../../shared/modules/metrics/metrics.service';
 import { AuthenticatedUser } from 'src/shared/interfaces/authenticated-user.interface';
 
 interface RequestWithUser extends Request {
@@ -28,6 +29,7 @@ export class FeatureFlagAuditInterceptor implements NestInterceptor {
   constructor(
     private readonly featureFlagsService: FeatureFlagsService,
     private readonly auditLogCacher: FeatureFlagAuditLogCacher,
+    private readonly metricsService: MetricsService,
   ) { }
 
   async intercept(
@@ -88,6 +90,9 @@ export class FeatureFlagAuditInterceptor implements NestInterceptor {
           null,
         );
         await this.auditLogCacher.deleteByTenant(response.tenantId);
+
+        // Track delete operation metric
+        this.metricsService.incrementOperations('delete', response.tenantId, response.env);
       }
       return response;
     }
@@ -121,6 +126,10 @@ export class FeatureFlagAuditInterceptor implements NestInterceptor {
         after,
       );
       await this.auditLogCacher.deleteByTenant(response.tenantId);
+
+      // Track create/update operation metric
+      const operation = upsertResult.isUpdate ? 'update' : 'create';
+      this.metricsService.incrementOperations(operation, response.tenantId, response.env);
     }
 
     // Return only the response DTO (not the full upsert result)

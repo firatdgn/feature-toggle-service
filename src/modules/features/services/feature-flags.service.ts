@@ -28,6 +28,7 @@ import { Env } from '../../core/enums/env.enums';
 import { ActorType } from '../enums/actor-type.enum';
 import { AuditAction } from '../enums/audit-action.enum';
 import { ConflictStrategy } from '../enums/conflict-strategy.enum';
+import { MetricsService } from '../../../shared/modules/metrics/metrics.service';
 
 @Injectable()
 export class FeatureFlagsService {
@@ -40,6 +41,7 @@ export class FeatureFlagsService {
     private readonly featureRepository: Repository<Feature>,
     private readonly auditLogCacher: FeatureFlagAuditLogCacher,
     private readonly featureFlagCacher: FeatureFlagCacher,
+    private readonly metricsService: MetricsService,
   ) { }
 
   async getFeatureFlags(
@@ -55,6 +57,7 @@ export class FeatureFlagsService {
       env,
     );
     if (cachedFeatureFlags) {
+      this.metricsService.incrementCacheHit('feature-flag');
       return new PaginatedResponseDto(
         cachedFeatureFlags,
         cachedFeatureFlags.length,
@@ -62,6 +65,8 @@ export class FeatureFlagsService {
         limit,
       );
     }
+
+    this.metricsService.incrementCacheMiss('feature-flag');
 
     const queryBuilder = this.featureFlagRepository
       .createQueryBuilder('featureFlag')
@@ -95,8 +100,11 @@ export class FeatureFlagsService {
   ): Promise<PaginatedResponseDto<FeatureFlagAuditLog>> {
     const cachedAuditLogs = await this.auditLogCacher.getAuditLogs(page, limit, tenantId);
     if (cachedAuditLogs.length > 0) {
+      this.metricsService.incrementCacheHit('feature-flag-audit-log');
       return new PaginatedResponseDto(cachedAuditLogs, cachedAuditLogs.length, page, limit);
     }
+
+    this.metricsService.incrementCacheMiss('feature-flag-audit-log');
 
     const queryBuilder = this.auditLogRepository
       .createQueryBuilder('auditLog')

@@ -66,10 +66,46 @@ services:
     volumes:
       - redis-insights:/db
 
+  prometheus:
+    container_name: feature-toggle-api-prometheus
+    image: prom/prometheus:v2.51.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./src/shared/modules/metrics/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    depends_on:
+      - feature-toggle-api
+
+  grafana:
+    container_name: feature-toggle-api-grafana
+    image: grafana/grafana:10.4.1
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./src/shared/modules/metrics/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./src/shared/modules/metrics/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./src/shared/modules/metrics/grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - prometheus
+
 volumes:
   db:
     driver: local
   redis:
     driver: local
   redis-insights:
+    driver: local
+  prometheus:
+    driver: local
+  grafana:
     driver: local

@@ -7,6 +7,7 @@ import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { TenantResponseDto } from './dto/tenant-response.dto';
 import { TenantCacher } from './cachers/tenant.cacher';
 import { PaginatedResponseDto } from '../../shared/dto/paginated-response.dto';
+import { MetricsService } from '../../shared/modules/metrics/metrics.service';
 
 @Injectable()
 export class TenantsService {
@@ -14,6 +15,7 @@ export class TenantsService {
     @InjectRepository(Tenant)
     private readonly tenantRepository: Repository<Tenant>,
     private readonly tenantCacher: TenantCacher,
+    private readonly metricsService: MetricsService,
   ) { }
 
   async getTenants(
@@ -22,8 +24,11 @@ export class TenantsService {
   ): Promise<PaginatedResponseDto<TenantResponseDto>> {
     const cached = await this.tenantCacher.getTenants(page, limit);
     if (cached) {
+      this.metricsService.incrementCacheHit('tenant');
       return new PaginatedResponseDto(cached.data, cached.total, page, limit);
     }
+
+    this.metricsService.incrementCacheMiss('tenant');
 
     const skip = (page - 1) * limit;
     const [entities, total] = await this.tenantRepository.findAndCount({
@@ -41,8 +46,11 @@ export class TenantsService {
   async getTenantById(id: string): Promise<TenantResponseDto> {
     const cached = await this.tenantCacher.getTenant(id);
     if (cached) {
+      this.metricsService.incrementCacheHit('tenant');
       return cached;
     }
+
+    this.metricsService.incrementCacheMiss('tenant');
 
     const tenant = await this.tenantRepository.findOne({ where: { id } });
     if (!tenant) {

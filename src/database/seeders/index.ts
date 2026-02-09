@@ -4,7 +4,10 @@ import { join } from 'path';
 import * as dotenv from 'dotenv';
 import { seedAdminUser } from './admin-user.seeder';
 import { seedTenants } from './tenant.seeder';
+import { seedTenantUsers } from './tenant-user.seeder';
 import { seedFeatures } from './feature.seeder';
+import { seedFeatureFlags } from './feature-flag.seeder';
+import { seedFeatureFlagAuditLogs } from './feature-flag-audit-log.seeder';
 
 dotenv.config();
 
@@ -25,10 +28,13 @@ async function runSeeders(): Promise<void> {
     await dataSource.initialize();
     console.log('Running seeders...');
 
-    // Seeder Functions
+    // Seeder Functions (order matters due to dependencies)
     await seedAdminUser(dataSource);
     await seedTenants(dataSource);
+    await seedTenantUsers(dataSource);
     await seedFeatures(dataSource);
+    await seedFeatureFlags(dataSource);
+    await seedFeatureFlagAuditLogs(dataSource);
 
     console.log('All seeders completed successfully!');
   } catch (error) {
